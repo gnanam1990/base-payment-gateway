@@ -15,10 +15,19 @@ class SwarmTelegramNotifier:
     """
     
     def __init__(self):
-        self.bot_token = os.getenv('TELEGRAM_BOT_TOKEN', '8149630851:AAEXwTNQ03o1o7XSF3DfusmzlewvSK6qlcc')
-        self.chat_id = os.getenv('TELEGRAM_CHAT_ID', '6102672721')
-        self.enabled = True
-    
+        # Credentials must be supplied via environment variables. Never hardcode
+        # bot tokens or chat IDs: anything committed to the repo is effectively
+        # public and lets anyone control the bot / spam the chat.
+        self.bot_token = os.getenv('TELEGRAM_BOT_TOKEN')
+        self.chat_id = os.getenv('TELEGRAM_CHAT_ID')
+        # Only enable notifications when both values are present.
+        self.enabled = bool(self.bot_token and self.chat_id)
+        if not self.enabled:
+            print(
+                "⚠️ Telegram notifications disabled: set TELEGRAM_BOT_TOKEN and "
+                "TELEGRAM_CHAT_ID environment variables to enable."
+            )
+
     def send_message(self, message: str, parse_mode: str = 'HTML') -> bool:
         """Send Telegram message"""
         if not self.enabled:

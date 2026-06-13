@@ -14,8 +14,18 @@ const PORT = process.env.PORT || 3001;
 // Middleware
 app.use(helmet());
 app.use(cors());
-app.use(express.json());
 app.use(morgan('dev'));
+
+// NOTE: The Stripe webhook route MUST receive the raw, unparsed request body so
+// that the signature can be verified. It is registered before express.json()
+// below and uses express.raw() at the route level. The global JSON body parser
+// therefore skips the webhook path.
+app.use((req, res, next) => {
+  if (req.originalUrl === '/webhook/stripe') {
+    return next();
+  }
+  return express.json()(req, res, next);
+});
 
 // Rate limiting
 const limiter = rateLimit({
@@ -172,9 +182,20 @@ app.get('/api/merchant/:address/balance', async (req, res) => {
 app.post('/api/stripe/create-intent', async (req, res) => {
   try {
     const { amount, currency = 'usd', metadata } = req.body;
-    
+
+    // Validate the amount before sending it to Stripe. Stripe expects a positive
+    // integer in the smallest currency unit (e.g. cents). Multiplying a float by
+    // 100 can produce non-integer values (e.g. 19.99 * 100 === 1998.9999...),
+    // so round to the nearest cent and reject anything that is not a finite,
+    // positive number.
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return res.status(400).json({ error: 'Invalid amount' });
+    }
+    const amountInCents = Math.round(numericAmount * 100);
+
     const paymentIntent = await stripe.paymentIntents.create({
-      amount: amount * 100, // Convert to cents
+      amount: amountInCents, // Convert to smallest currency unit
       currency,
       metadata: {
         ...metadata,
